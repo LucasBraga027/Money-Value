@@ -9,11 +9,10 @@ threshold for all countries at once.
 
 import logging
 
-from ..config import MIN_COUNTRIES_LINEUP
+from ..config import MIN_COUNTRIES_LINEUP, PPP_VERSION
 from ..http import get_json
 
 BASE = "https://api.worldbank.org/pip/v1"
-PPP_VERSION = "2021"
 
 log = logging.getLogger(__name__)
 
@@ -32,11 +31,13 @@ SURVEY_FIELDS = [
 DECILES = [f"decile{i}" for i in range(1, 11)]
 
 
-def latest_version() -> str:
-    """Most recent production release that uses 2021 PPPs."""
-    versions = get_json(f"{BASE}/versions")
-    prod = [v for v in versions if v.get("ppp_version") == PPP_VERSION and v.get("identity") == "PROD"]
-    return max(prod, key=lambda v: v["release_version"])["version"]
+def latest_version() -> tuple[str, list[str]]:
+    """Most recent production release on our PPP base, and every PPP base
+    PIP currently publishes (to detect a new ICP round)."""
+    versions = [v for v in get_json(f"{BASE}/versions") if v.get("identity") == "PROD"]
+    ours = [v for v in versions if v.get("ppp_version") == PPP_VERSION]
+    bases = sorted({str(v.get("ppp_version")) for v in versions if v.get("ppp_version")})
+    return max(ours, key=lambda v: v["release_version"])["version"], bases
 
 
 def _query(version: str, year: int, popshare: float) -> list[dict]:

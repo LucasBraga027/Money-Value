@@ -62,7 +62,7 @@ Entre os quantis, a interpolação é log-linear. Acima do P99 usamos uma cauda 
 
 ### Limitações
 
-Pesquisas domiciliares subestimam o topo, então o limiar de "rico" é um piso. 83 dos 148 países com pesquisa recente medem consumo, não renda. Os valores são per capita, sem escala de equivalência. A cesta da PPC é a cesta média. Países sem pesquisa, ou com pesquisa de mais de 10 anos, aparecem marcados como de baixa confiança.
+Pesquisas domiciliares subestimam o topo, então o limiar de "rico" é um piso. 83 dos 148 países com pesquisa recente medem consumo, não renda. Os valores são per capita, sem escala de equivalência. A cesta da PPC é a cesta média. No Brasil a pesquisa registra renda bruta; nos países ricos, renda líquida. Para o Brasil, os números do Banco Mundial ficam cerca de 17% acima dos do IBGE (mesma pesquisa, conceito de renda diferente), com a mesma desigualdade. Países sem pesquisa, ou com pesquisa de mais de 10 anos, aparecem marcados como de baixa confiança.
 
 ### Rodando localmente
 
@@ -137,7 +137,7 @@ R$ per person per month = Q_p × (365/12) × PPP_Brazil,2021 × (IPCA today ÷ 2
 
 ### Limitations
 
-Household surveys understate top incomes, so the "rich" threshold is a floor. 83 of the 148 countries with recent surveys measure consumption, not income. Values are per capita with no equivalence scale. The PPP basket is the average basket. Countries without a survey, or with a survey older than 10 years, are flagged as low confidence.
+Household surveys understate top incomes, so the "rich" threshold is a floor. 83 of the 148 countries with recent surveys measure consumption, not income. Values are per capita with no equivalence scale. The PPP basket is the average basket. Brazil's survey records gross income; rich countries' figures are net. For Brazil, World Bank figures sit about 17% above IBGE's (same survey, different income concept), with the same inequality. Countries without a survey, or with a survey older than 10 years, are flagged as low confidence.
 
 ### Run locally
 

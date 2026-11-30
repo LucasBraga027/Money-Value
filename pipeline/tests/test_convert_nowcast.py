@@ -81,3 +81,39 @@ def test_median_class_shares_sum_to_100_and_rich_is_top_1():
     assert shares[-1] == pytest.approx(1.0)
     # Under a log-normal, the share below half the median is Phi(ln 0.5 / sigma).
     assert shares[0] == pytest.approx(100 * z.cdf(math.log(0.5) / 0.9), abs=0.6)
+
+
+def test_price_ratio_at_mid_year_equals_annual_average():
+    inflation = {2022: 10.0, 2023: 20.0, 2024: 30.0}
+    assert convert.price_ratio_at(inflation, date(2023, 7, 1)) == pytest.approx(1.1 * 1.2)
+
+
+def test_price_ratio_at_moves_with_next_year_inflation_after_mid_year():
+    inflation = {2022: 10.0, 2023: 20.0, 2024: 30.0}
+    when = date(2023, 12, 31)
+    t = (when - date(2023, 7, 1)).days / 365.25
+    assert convert.price_ratio_at(inflation, when) == pytest.approx(1.1 * 1.2 * 1.3 ** t)
+
+
+def test_price_ratio_at_is_continuous_across_new_year():
+    inflation = {2022: 10.0, 2023: 20.0, 2024: 30.0}
+    dec31 = convert.price_ratio_at(inflation, date(2023, 12, 31))
+    jan1 = convert.price_ratio_at(inflation, date(2024, 1, 1))
+    assert jan1 == pytest.approx(dec31, rel=1e-3)
+
+
+def test_price_ratio_at_requires_current_year():
+    assert convert.price_ratio_at({2022: 5.0}, date(2023, 3, 1)) is None
+
+
+def test_reference_year_follows_latest_ipca_month(tmp_path, monkeypatch):
+    import json
+    from moneyvalue import build
+    monkeypatch.setattr(build, "RAW", tmp_path)
+    (tmp_path / "bcb.json").write_text(json.dumps({"ipca_monthly": [["2026-12-01", 0.5], ["2027-01-01", 0.4]]}))
+    assert build.reference_year() == 2027
+
+
+def test_passthrough_depends_on_welfare_type():
+    from moneyvalue.config import PASSTHROUGH
+    assert PASSTHROUGH["consumption"] < PASSTHROUGH["income"] == 1.0

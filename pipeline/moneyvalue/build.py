@@ -42,15 +42,33 @@ def _write(name: str, payload) -> None:
     (RAW / name).write_text(json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
 
 
+def reference_year() -> int:
+    """Year of the latest IPCA month, so real incomes and prices share a year."""
+    bcb_data = _read("bcb.json")
+    if bcb_data and bcb_data.get("ipca_monthly"):
+        return date.fromisoformat(bcb_data["ipca_monthly"][-1][0]).year
+    return date.today().year
+
+
 def fetch_pip(refresh: bool) -> None:
-    version = pip.latest_version()
+    """Download PIP when there is a new release, or once per reference year
+    (PIP may have added lineup estimates for the new year)."""
+    version, bases = pip.latest_version()
+    year_wanted = reference_year()
     cached = _read("pip_quantiles.json")
-    if cached and cached.get("version") == version and cached.get("grid") == config.QUANTILE_GRID and not refresh:
+    up_to_date = (cached and cached.get("version") == version and cached.get("grid") == config.QUANTILE_GRID
+                  and cached.get("requested_year") == year_wanted)
+    if up_to_date and not refresh:
         log.info("PIP %s already cached", version)
+        if cached.get("ppp_bases") != bases:
+            cached["ppp_bases"] = bases
+            _write("pip_quantiles.json", cached)
         return
-    log.info("Downloading PIP %s", version)
-    year = pip.find_lineup_year(version, config.REFERENCE_YEAR, config.REFERENCE_YEAR - 6)
-    _write("pip_quantiles.json", pip.fetch_quantiles(version, year, config.QUANTILE_GRID))
+    log.info("Downloading PIP %s for %s", version, year_wanted)
+    year = pip.find_lineup_year(version, year_wanted, year_wanted - 6)
+    data = pip.fetch_quantiles(version, year, config.QUANTILE_GRID)
+    data.update(requested_year=year_wanted, ppp_bases=bases)
+    _write("pip_quantiles.json", data)
     _write("pip_surveys.json", {"version": version, "surveys": pip.latest_surveys(version)})
 
 
@@ -111,7 +129,7 @@ def ppp_2021_for(iso3, survey, imf_data):
     return (imf_ppp, "imf_gdp") if imf_ppp else (None, None)
 
 
-def market_conversion(iso3, ref, ppp_2021, ppp_source, imf_data, fx_rates, brl_per_usd, us_price_ratio):
+def market_conversion(iso3, ref, ppp_2021, ppp_source, imf_data, fx_rates, brl_per_usd, us_price_ratio, fx_day):
     """Market-rate factor and price levels for one country, or a reason it is withheld."""
     currency, currency_2021 = ref.get("currency"), ref.get("currency_2021")
     redenomination = config.REDENOMINATIONS.get(iso3) if ppp_source == "pip" else None
@@ -122,15 +140,15 @@ def market_conversion(iso3, ref, ppp_2021, ppp_source, imf_data, fx_rates, brl_p
         return None, "no_exchange_rate"
     if not ppp_2021:
         return None, "no_ppp"
-    inflation, carried = inflation_with_carry(_int_keys(imf_data["inflation"].get(iso3, {})), config.REFERENCE_YEAR)
-    price_ratio = convert.cpi_ratio(inflation, config.REFERENCE_YEAR)
+    inflation, carried = inflation_with_carry(_int_keys(imf_data["inflation"].get(iso3, {})), fx_day.year)
+    price_ratio = convert.price_ratio_at(inflation, fx_day)
     if price_ratio is None:
         return None, "no_inflation"
 
     lcu_per_usd = fx_rates[currency]
     level_us = convert.price_level_vs_us(ppp_2021, price_ratio, new_per_old, lcu_per_usd, us_price_ratio)
     result = {"price_level_us": level_us, "currency": currency, "inflation_carried": carried}
-    imf_ppp = _int_keys(imf_data["ppp_rate"].get(iso3, {})).get(config.REFERENCE_YEAR)
+    imf_ppp = _int_keys(imf_data["ppp_rate"].get(iso3, {})).get(fx_day.year)
     if imf_ppp:  # diagnostic only: IMF units sometimes differ (e.g. Liberia in USD)
         result["price_level_us_imf_gdp"] = imf_ppp / lcu_per_usd
     low, high = config.PRICE_LEVEL_BOUNDS
@@ -140,11 +158,11 @@ def market_conversion(iso3, ref, ppp_2021, ppp_source, imf_data, fx_rates, brl_p
     return result, None
 
 
-def low_confidence(survey: dict, meta: dict) -> str | None:
+def low_confidence(survey: dict, meta: dict, ref_year: int) -> str | None:
     """Why a country's 2026 estimate deserves caution, if it does."""
     if not survey or meta.get("estimation_type") == "CMD estimation":
         return "no_survey"
-    if survey.get("reporting_year") and survey["reporting_year"] < config.REFERENCE_YEAR - config.STALE_SURVEY_YEARS:
+    if survey.get("reporting_year") and survey["reporting_year"] < ref_year - config.STALE_SURVEY_YEARS:
         return "old_survey"
     return None
 
@@ -182,10 +200,15 @@ def build() -> dict:
     lineup_year = pip_data["year"]
     ipca = [(date.fromisoformat(d), v) for d, v in bcb_data["ipca_monthly"]]
     brazil_price_ratio, price_month = convert.ipca_ratio(ipca)
+    ref_year = price_month.year
     brl_per_usd = bcb_data["ptax"]["brl_per_usd"]
     fx_rates = dict(fx_data["per_usd"])
     fx_rates["BRL"] = brl_per_usd  # official PTAX for the real
-    us_price_ratio = convert.cpi_ratio(_int_keys(imf_data["inflation"]["USA"]), config.REFERENCE_YEAR)
+    fx_day = date.fromisoformat(fx_data["date"])
+    us_inflation, _ = inflation_with_carry(_int_keys(imf_data["inflation"]["USA"]), fx_day.year)
+    us_price_ratio = convert.price_ratio_at(us_inflation, fx_day)
+    # Brazil's IPCA index refers to the middle of the latest month.
+    us_price_ratio_ipca_month = convert.price_ratio_at(us_inflation, price_month.replace(day=15))
 
     survey_rows = surveys.get("surveys", {})
     ppp_brazil = survey_rows["BRA"]["ppp"]
@@ -207,7 +230,7 @@ def build() -> dict:
         growth, missing = nowcast.growth_factor(
             _int_keys(imf_data["gdp_growth"].get(iso3, {})),
             _int_keys(imf_data["population"].get(iso3, {})),
-            lineup_year, config.REFERENCE_YEAR, config.PASSTHROUGH,
+            lineup_year, ref_year, config.PASSTHROUGH.get(meta.get("welfare_type"), 1.0),
         )
         q = [v * growth for v in q_lineup]
         alpha = stats.pareto_alpha(grid, q)
@@ -215,11 +238,12 @@ def build() -> dict:
         ppp_2021, ppp_source = ppp_2021_for(iso3, survey, imf_data)
 
         if iso3 == "BRA":
-            level_br = convert.price_level_vs_us(ppp_brazil, brazil_price_ratio, 1.0, brl_per_usd, us_price_ratio)
+            level_br = convert.price_level_vs_us(ppp_brazil, brazil_price_ratio, 1.0, brl_per_usd,
+                                                 us_price_ratio_ipca_month)
             market, market_note = {"factor": ppp_factor, "price_level_us": level_br, "currency": "BRL"}, None
         else:
             market, market_note = market_conversion(iso3, ref, ppp_2021, ppp_source, imf_data, fx_rates,
-                                                    brl_per_usd, us_price_ratio)
+                                                    brl_per_usd, us_price_ratio, fx_day)
         market = market or {}
         deciles = survey.get("deciles") or []
 
@@ -234,7 +258,7 @@ def build() -> dict:
             "coverage": meta.get("reporting_level") or meta.get("survey_coverage"),
             "estimate_type": meta.get("estimate_type") or meta.get("estimation_type"),
             "modeled": not survey or meta.get("estimation_type") == "CMD estimation",
-            "low_confidence": low_confidence(survey, meta),
+            "low_confidence": low_confidence(survey, meta, ref_year),
             "distribution_type": meta.get("distribution_type"),
             "survey": {"year": survey.get("reporting_year"), "name": survey.get("survey_acronym"),
                        "welfare_type": survey.get("welfare_type")},
@@ -246,7 +270,7 @@ def build() -> dict:
             "mean_to_median": round(meta["mean"] / meta["median"], 3) if meta.get("mean") and meta.get("median") else None,
             "p90_p10": round(q[grid.index(90)] / q[grid.index(10)], 3),
             "alpha": round(alpha, 3),
-            "growth": {"factor": round(growth, 5), "from": lineup_year, "to": config.REFERENCE_YEAR,
+            "growth": {"factor": round(growth, 5), "from": lineup_year, "to": ref_year,
                        "missing_years": missing},
             "q": [round(v, 4) for v in q],
             "median_class_shares": median_class_shares(grid, q, alpha, median),
@@ -263,7 +287,7 @@ def build() -> dict:
 
     meta = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "reference_year": config.REFERENCE_YEAR,
+        "reference_year": ref_year,
         "price_month": price_month.strftime("%Y-%m"),
         "grid": grid,
         "passthrough": config.PASSTHROUGH,
@@ -283,6 +307,7 @@ def build() -> dict:
             "fx_date": fx_data["date"],
         },
         "skipped": skipped,
+        "newer_ppp_available": any(b > config.PPP_VERSION for b in pip_data.get("ppp_bases", [])),
         "price_level_validation": price_level_validation(countries),
     }
     return {"meta": meta, "countries": countries}
@@ -337,9 +362,10 @@ def main() -> None:
 
     failed = []
     if not args.offline:
-        steps = [("imf", fetch_imf), ("bcb", fetch_brazil), ("fx", fetch_fx)]
+        # Banco Central first: the IPCA month sets the reference year PIP is asked for.
+        steps = [("bcb", fetch_brazil), ("imf", fetch_imf), ("fx", fetch_fx)]
         if not args.skip_pip:
-            steps.insert(0, ("pip", lambda: fetch_pip(args.refresh_pip)))
+            steps.insert(1, ("pip", lambda: fetch_pip(args.refresh_pip)))
         # A source that is down must not stop the daily update: the build
         # falls back to the last cached extract and the site says so.
         for name, step in steps:
@@ -358,6 +384,9 @@ def main() -> None:
             notes.setdefault(c["market_note"], []).append(c["iso3"])
     log.info("Wrote %s countries (%s skipped). Market view withheld: %s",
              len(result["countries"]), len(result["meta"]["skipped"]), notes)
+    if result["meta"]["newer_ppp_available"]:
+        log.warning("PIP publishes a PPP base newer than %s: review config.PPP_VERSION and poverty lines",
+                    config.PPP_VERSION)
 
 
 if __name__ == "__main__":

@@ -70,8 +70,10 @@ export function renderWorld(root: HTMLElement, ctx: Ctx): void {
   const legendEl = document.createElement("div");
   legendEl.className = "legend";
   legendEl.style.marginBottom = "8px";
+  const povertyValues = povertyLines(ctx);
   legendEl.innerHTML = CLASS_IDS.slice(1).map((id) => `<span><i style="background:var(--c-${id})"></i>${escapeHtml(className(id))}</span>`).join("")
-    + (state.income ? `<span class="you-key"><i></i>${escapeHtml(t("you"))}</span>` : "");
+    + (state.income ? `<span class="you-key"><i></i>${escapeHtml(t("you"))}</span>` : "")
+    + (povertyValues.length ? `<span class="pov-key"><i></i>${escapeHtml(t("povertyLines"))}: ${povertyValues.map((v) => escapeHtml(brl(v))).join(" · ")}</span>` : "");
   panel.appendChild(legendEl);
   const count = document.createElement("p");
   count.className = "hint";
@@ -112,6 +114,14 @@ function sorter(key: SortKey, lang: "pt" | "en") {
   };
 }
 
+/** World Bank poverty lines in reais for the chosen household (PPP view only:
+ * they are defined in PPP dollars, so their market-rate value differs by country). */
+function povertyLines(ctx: Ctx): number[] {
+  if (ctx.state.view !== "ppp") return [];
+  const factor = ctx.data.countries[0]?.conv.ppp ?? 0;
+  return ctx.data.meta.poverty_lines.map((p) => p.usd_ppp_day * factor * ctx.state.members);
+}
+
 function drawDots(body: HTMLElement, rows: Row[], ctx: Ctx): void {
   const { state } = ctx;
   body.innerHTML = "";
@@ -138,6 +148,10 @@ function drawDots(body: HTMLElement, rows: Row[], ctx: Ctx): void {
   head.appendChild(axis);
   body.appendChild(head);
 
+  const [d0, d1] = x.domain();
+  const povertyMarks = povertyLines(ctx).filter((v) => v > d0 && v < d1)
+    .map((v) => `<line x1="${x(v).toFixed(1)}" x2="${x(v).toFixed(1)}" y1="0" y2="24" stroke="var(--text-3)" stroke-dasharray="2 3"/>`).join("");
+
   const list = document.createElement("div");
   list.className = "dot-body";
   const selected = new Set(state.selected);
@@ -152,6 +166,7 @@ function drawDots(body: HTMLElement, rows: Row[], ctx: Ctx): void {
       <div class="label">${flag(r.c.iso2)} ${escapeHtml(r.c.name[lang])}${r.c.low_confidence ? ` <small>(${escapeHtml(S().lowConfShort)})</small>` : ""}</div>
       <svg height="24" aria-hidden="true">
         ${thin.map((v) => `<line x1="${x(v)}" x2="${x(v)}" y1="0" y2="24" stroke="var(--grid)"/>`).join("")}
+        ${povertyMarks}
         <line class="range" x1="${x(l.lower.low).toFixed(1)}" x2="${x(l.lower.rich).toFixed(1)}" y1="12" y2="12"/>
         ${dots}
         <path d="M${mx.toFixed(1)},6 l5,6 l-5,6 l-5,-6z" fill="var(--text)" stroke="var(--surface)" stroke-width="1.5"/>

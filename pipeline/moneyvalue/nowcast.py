@@ -22,7 +22,8 @@ def growth_factor(
     to_year: int,
     passthrough: float,
 ) -> tuple[float, list[int]]:
-    """Cumulative factor applied to welfare between two years.
+    """Cumulative factor applied to welfare between two years (1.0 when PIP
+    already reaches the reference year).
 
     factor = product over t of (1 + passthrough * g_pc(t)), for t in
     (from_year, to_year]. Years without data contribute no growth and are

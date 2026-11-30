@@ -48,12 +48,14 @@ export interface Meta {
   reference_year: number;
   price_month: string;
   grid: number[];
-  passthrough: number;
+  passthrough: { consumption: number; income: number };
   stale_survey_years: number;
   days_per_month: number;
   poverty_lines: { id: string; usd_ppp_day: number }[];
   regions: Record<string, string>;
   price_level_validation: { spearman: number; n: number } | null;
+  newer_ppp_available?: boolean;
+  sources_failed?: string[];
   brazil: { ppp_2021: number; ipca_ratio_vs_2021: number; brl_per_usd: number; ptax_date: string };
   sources: {
     pip_version: string;

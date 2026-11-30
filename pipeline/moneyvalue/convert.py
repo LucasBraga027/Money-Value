@@ -43,11 +43,31 @@ def cpi_ratio(inflation: dict[int, float], to_year: int) -> float | None:
     """Average price level in `to_year` relative to 2021, chaining annual
     average inflation rates. None if any year is missing."""
     ratio = 1.0
+    if to_year < 2021:
+        return None
     for year in range(2022, to_year + 1):
         if year not in inflation:
             return None
         ratio *= 1 + inflation[year] / 100
     return ratio
+
+
+def price_ratio_at(inflation: dict[int, float], when: date) -> float | None:
+    """Price level on a given date relative to the 2021 average.
+
+    Annual average inflation describes average price levels, which we place
+    at mid-year (1 July). Between two mid-years the level grows geometrically
+    at the later year's rate. This keeps local prices on the same date as the
+    exchange rate they are divided by: in a country with 30% inflation, the
+    annual average understates November prices by about 12%.
+    """
+    year = when.year
+    level = cpi_ratio(inflation, year)
+    if level is None:
+        return None
+    t = (when - date(year, 7, 1)).days / 365.25
+    rate = inflation.get(year + 1, inflation[year]) if t >= 0 else inflation.get(year, 0.0)
+    return level * (1 + rate / 100) ** t
 
 
 def ppp_view_factor(ppp_brazil_2021: float, brazil_price_ratio: float) -> float:

@@ -1,4 +1,4 @@
-import { dateLabel, monthLabel, num, vintageLabel } from "../i18n";
+import { brl, dateLabel, monthLabel, num, vintageLabel } from "../i18n";
 import type { Ctx } from "../main";
 
 export function renderMethod(root: HTMLElement, ctx: Ctx): void {
@@ -9,7 +9,9 @@ export function renderMethod(root: HTMLElement, ctx: Ctx): void {
   const consumption = ctx.data.countries.filter((c) => !c.modeled && c.welfare_type === "consumption").length;
   const withMarket = ctx.data.countries.filter((c) => c.conv.market != null).length;
   const v = {
-    n, surveyed, consumption, withMarket, old, stale: m.stale_survey_years, modeled: n - surveyed, passthrough: num(m.passthrough, 1),
+    n, surveyed, consumption, withMarket, old, stale: m.stale_survey_years, modeled: n - surveyed,
+    ptCons: num(m.passthrough.consumption, 1), ptInc: num(m.passthrough.income, 1),
+    pov: m.poverty_lines.map((p) => `<tr><td>US$ ${num(p.usd_ppp_day, 2)}</td><td>${brl(p.usd_ppp_day * m.days_per_month * m.brazil.ppp_2021 * m.brazil.ipca_ratio_vs_2021)}</td></tr>`).join(""),
     ppp: num(m.brazil.ppp_2021, 4),
     ipca: num(m.brazil.ipca_ratio_vs_2021, 4),
     month: monthLabel(m.price_month),
@@ -56,8 +58,9 @@ IPCA de ${v.month} ÷ média de 2021 = ${v.ipca}
 Fator final = ${v.factor} R$ por mês para cada dólar PPC por dia</div>
 <p>Como o PIP já mede tudo em termos reais, a inflação do outro país não entra nessa visão. O resultado responde: quantos reais, gastos no Brasil hoje, compram o mesmo que aquele limiar compra lá.</p>
 <h3>3. Visão por câmbio de mercado</h3>
-<div class="formula">Moeda local hoje = Q_p × (365/12) × PPC_país,2021 × (preços de ${v.year} ÷ preços de 2021)
+<div class="formula">Moeda local hoje = Q_p × (365/12) × PPC_país,2021 × (preços na data do câmbio ÷ preços médios de 2021)
 R$ = moeda local ÷ (moeda local por US$, hoje) × PTAX (${v.ptax} R$/US$ em ${v.ptaxDate})</div>
+<p>Não é só converter um valor em dólar. Primeiro reconstruímos o limiar em moeda local: o dólar PPC vira moeda local pelo fator de PPC do próprio país, e a inflação local de 2021 até hoje (FMI) atualiza esse valor. Só então entra o câmbio. O dólar serve apenas de ponte (é uma taxa cruzada) e o resultado é o mesmo que converter a moeda local direto para reais. A inflação anual do FMI é uma média do ano, então ela é interpolada até a data do câmbio. Sem isso, em países com inflação alta, o preço local ficaria defasado em relação ao câmbio do dia (cerca de 8% na Argentina e 16% no Irã).</p>
 <p>É quanto você precisaria levar daqui, convertendo pelo câmbio, para ter aquele limiar em moeda local. A razão entre as duas visões é o nível de preços do país em relação ao Brasil. Calculamos esse nível para ${v.withMarket} países. Como validação externa, comparamos com o nível de preços implícito nas PPCs do FMI (baseadas no PIB, não no consumo): a correlação de postos de Spearman é ${v.rho} em ${v.rhoN} países. Onde o câmbio oficial é distorcido (câmbio múltiplo, hiperinflação) ou a moeda mudou sem taxa fixa, a visão por câmbio não é exibida.</p>
 
 <h2>As classes</h2>
@@ -82,7 +85,11 @@ R$ = moeda local ÷ (moeda local por US$, hoje) × PTAX (${v.ptax} R$/US$ em ${v
 <h3>Desigualdade</h3>
 <p>Mostramos o índice de Gini e a razão de Palma (fatia da renda dos 10% mais ricos dividida pela fatia dos 40% mais pobres) da pesquisa mais recente. O Palma se concentra nas pontas da distribuição, onde está quase toda a variação entre países.</p>
 <h3>Projeção para ${v.year}</h3>
-<p>O PIP projeta cada distribuição do ano da última pesquisa até ${v.year} com o crescimento do PIB per capita (ou do consumo das famílias), sem mudar a desigualdade. Se uma versão futura do PIP ficar atrás do ano de referência, o pipeline completa a diferença com o crescimento do PIB per capita do FMI, com repasse de ${v.passthrough} (o crescimento medido nas pesquisas costuma ser menor que o das contas nacionais).</p>
+<p>O PIP projeta cada distribuição do ano da última pesquisa até ${v.year} com o crescimento do PIB per capita (ou do consumo das famílias), sem mudar a desigualdade. Se uma versão futura do PIP ficar atrás do ano de referência, o pipeline completa a diferença com o crescimento do PIB per capita do FMI, com repasse de ${v.ptCons} para países que medem consumo e ${v.ptInc} para os que medem renda, valores encontrados em estudos de nowcast do Banco Mundial (o crescimento do consumo medido nas pesquisas costuma ficar abaixo do das contas nacionais). O ano de referência acompanha o IPCA: quando sair o IPCA de janeiro, o site passa a projetar a renda para o ano novo.</p>
+
+<h2>Linhas de pobreza</h2>
+<p>As linhas internacionais do Banco Mundial, em PPC de 2021, convertidas pelo mesmo fator. Elas aparecem tracejadas no gráfico de todos os países.</p>
+<table><tr><th>Linha (por pessoa, por dia)</th><th>Em reais por pessoa, por mês</th></tr>${v.pov}</table>
 
 <h2>Limitações</h2>
 <ul>
@@ -91,7 +98,8 @@ R$ = moeda local ÷ (moeda local por US$, hoje) × PTAX (${v.ptax} R$/US$ em ${v
 <li><b>Per capita, sem escala de equivalência.</b> O PIP divide a renda do domicílio pelo número de moradores e ignora economias de escala. A calculadora segue a mesma regra.</li>
 <li><b>A cesta da PPC é a média.</b> Ela representa mal o que os ricos consomem (importados, escola particular, viagens), cujo preço varia menos entre países.</li>
 <li><b>Estimativas de baixa confiança.</b> ${v.modeled} territórios (Arábia Saudita, Singapura, Nova Zelândia, entre outros) não têm pesquisa pública, e o Banco Mundial estima a distribuição por modelo. Outros ${v.old} países têm pesquisa com mais de ${v.stale} anos, e a projeção até ${v.year} depende só do PIB (a Guiana, com pesquisa de 1998 e o boom do petróleo, é o caso extremo). Esses países aparecem marcados e ficam fora da lista mundial por padrão.</li>
-<li><b>Os números são da harmonização do Banco Mundial</b> e podem diferir das estatísticas oficiais de cada país, inclusive do IBGE.</li>
+<li><b>Renda bruta ou líquida.</b> No Brasil, a PNAD Contínua registra a renda bruta declarada. Nos países ricos, o PIP usa renda disponível (EU-SILC, LIS), já descontados os impostos. Comparar a renda bruta de um brasileiro com limiares líquidos europeus favorece o brasileiro. Na calculadora, use a renda líquida para comparar com países ricos.</li>
+<li><b>Diferença em relação ao IBGE.</b> Para 2024, o PIP dá ao Brasil renda média per capita de cerca de R$ 2.360 (a preços de 2024), 17% acima dos R$ 2.020 publicados pelo IBGE com a mesma pesquisa. A desigualdade é praticamente a mesma (Gini 0,503 no PIP e 0,506 no IBGE; os 10% mais ricos ganham 13,1 e 13,4 vezes o que ganham os 40% mais pobres). A diferença vem do conceito de renda da harmonização do Banco Mundial: a metodologia usada para a América Latina (SEDLAC), por exemplo, soma o aluguel imputado de quem mora em imóvel próprio. Os limiares brasileiros do site ficam, portanto, uns 15% a 20% acima dos que se calculariam com os números do IBGE. Isso mantém a comparação entre países coerente, porque todos passam pela mesma harmonização.</li>
 </ul>
 `;
 
@@ -124,8 +132,9 @@ IPCA of ${v.month} ÷ 2021 average = ${v.ipca}
 Final factor = ${v.factor} R$ per month for each PPP dollar per day</div>
 <p>Because PIP already measures everything in real terms, the other country's inflation does not enter this view. The result answers: how many reais, spent in Brazil today, buy what that threshold buys there.</p>
 <h3>3. Market exchange rate view</h3>
-<div class="formula">Local currency today = Q_p × (365/12) × PPP_country,2021 × (${v.year} prices ÷ 2021 prices)
+<div class="formula">Local currency today = Q_p × (365/12) × PPP_country,2021 × (prices on the exchange-rate date ÷ 2021 average prices)
 R$ = local currency ÷ (local currency per US$, today) × PTAX (${v.ptax} R$/US$ on ${v.ptaxDate})</div>
+<p>This is not a plain dollar conversion. The threshold is first rebuilt in local currency: the PPP dollar becomes local currency through the country's own PPP factor, and local inflation since 2021 (IMF) updates it. Only then does the exchange rate come in. The dollar is just a bridge (a cross rate), so the result equals converting local currency straight into reais. IMF inflation is an annual average, so it is interpolated to the exchange-rate date; otherwise, in high-inflation countries, local prices would lag the day's exchange rate (by about 8% in Argentina and 16% in Iran).</p>
 <p>This is how much you would need to bring from Brazil, converted at the exchange rate, to have that threshold in local currency. The ratio between the two views is the country's price level relative to Brazil. We compute it for ${v.withMarket} countries. As an external check we compare it with the price level implied by IMF PPPs (GDP-based, not consumption-based): the Spearman rank correlation is ${v.rho} across ${v.rhoN} countries. Where the official rate is distorted (multiple rates, hyperinflation) or the currency changed without a fixed rate, the market view is not shown.</p>
 
 <h2>The classes</h2>
@@ -150,7 +159,11 @@ R$ = local currency ÷ (local currency per US$, today) × PTAX (${v.ptax} R$/US$
 <h3>Inequality</h3>
 <p>We show the Gini index and the Palma ratio (income share of the richest 10% divided by the share of the poorest 40%) from the latest survey. The Palma focuses on the tails, where almost all cross-country variation sits.</p>
 <h3>Projection to ${v.year}</h3>
-<p>PIP projects each distribution from its latest survey year to ${v.year} using GDP (or household consumption) per capita growth, holding inequality constant. If a future PIP release lags behind the reference year, the pipeline bridges the gap with IMF GDP per capita growth and a pass-through of ${v.passthrough} (growth measured in surveys tends to be lower than in national accounts).</p>
+<p>PIP projects each distribution from its latest survey year to ${v.year} using GDP (or household consumption) per capita growth, holding inequality constant. If a future PIP release lags behind the reference year, the pipeline bridges the gap with IMF GDP per capita growth and a pass-through of ${v.ptCons} for consumption-based countries and ${v.ptInc} for income-based ones, values found in World Bank nowcasting studies (consumption growth measured in surveys tends to trail national accounts). The reference year follows the IPCA: once January's IPCA is out, the site projects incomes to the new year.</p>
+
+<h2>Poverty lines</h2>
+<p>The World Bank's international lines, in 2021 PPP dollars, converted with the same factor. They appear as dashed lines in the all-countries chart.</p>
+<table><tr><th>Line (per person, per day)</th><th>Reais per person, per month</th></tr>${v.pov}</table>
 
 <h2>Limitations</h2>
 <ul>
@@ -159,6 +172,7 @@ R$ = local currency ÷ (local currency per US$, today) × PTAX (${v.ptax} R$/US$
 <li><b>Per capita, no equivalence scale.</b> PIP divides household income by the number of members and ignores economies of scale. The calculator follows the same rule.</li>
 <li><b>The PPP basket is the average one.</b> It poorly represents what the rich buy (imports, private school, travel), whose prices vary less across countries.</li>
 <li><b>Low-confidence estimates.</b> ${v.modeled} territories (Saudi Arabia, Singapore, New Zealand, among others) have no public survey, and the World Bank models their distribution. Another ${v.old} countries have surveys older than ${v.stale} years, so the projection to ${v.year} rests on GDP alone (Guyana, with a 1998 survey and an oil boom, is the extreme case). They are flagged and left out of the world list by default.</li>
-<li><b>Numbers follow the World Bank harmonization</b> and may differ from each country's official statistics, including Brazil's IBGE.</li>
+<li><b>Gross or net income.</b> In Brazil the PNAD Contínua records reported gross income. For rich countries PIP uses disposable income (EU-SILC, LIS), net of taxes. Comparing a Brazilian's gross income with European net thresholds flatters the Brazilian. In the calculator, enter net income when comparing with rich countries.</li>
+<li><b>Difference from IBGE.</b> For 2024, PIP gives Brazil a mean per capita income of about R$ 2,360 (2024 prices), 17% above the R$ 2,020 that IBGE publishes from the same survey. Inequality is practically the same (Gini 0.503 in PIP, 0.506 at IBGE; the richest 10% earn 13.1 and 13.4 times the poorest 40%). The gap comes from the World Bank's income concept: the harmonization used for Latin America (SEDLAC), for example, adds imputed rent for owner-occupiers. Brazilian thresholds on the site are therefore about 15% to 20% above what IBGE figures would give, which keeps the cross-country comparison consistent, since every country goes through the same harmonization.</li>
 </ul>
 `;

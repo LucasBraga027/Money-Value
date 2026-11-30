@@ -4,13 +4,15 @@ They are exported in the metadata of the output file, so the website and
 the methodology page always describe the parameters actually used.
 """
 
-# Year to which real incomes are projected (nowcast) and prices are updated.
-REFERENCE_YEAR = 2026
+# The reference year (to which real incomes are projected) is not fixed: it
+# is the year of the latest IPCA month, so prices and real incomes always
+# refer to the same year. See build.reference_year().
 
 # Share of national-accounts growth (real GDP per capita) assumed to reach
-# household survey welfare. Survey means grow more slowly than national
-# accounts; 0.7 is the reference value used in World Bank poverty nowcasts.
-PASSTHROUGH = 0.7
+# household survey welfare when the pipeline has to extend PIP's projection.
+# World Bank nowcasting work finds a pass-through of about 0.7 for
+# consumption-based estimates and about 1 for income-based ones.
+PASSTHROUGH = {"consumption": 0.7, "income": 1.0}
 
 # PIP reports welfare in international dollars per person per day.
 DAYS_PER_MONTH = 365 / 12
@@ -70,10 +72,15 @@ REDENOMINATIONS = {
 # parallel exchange rates, hyperinflation).
 PRICE_LEVEL_BOUNDS = (0.10, 3.0)
 
-# When the IMF has not yet published inflation for the last year(s) up to the
-# reference year, carry the latest published rate forward for at most this
-# many years (flagged on the site).
+# When the IMF has not yet published inflation for the current year, carry
+# the latest published rate forward for at most this many years (flagged on
+# the site).
 MAX_INFLATION_CARRY_YEARS = 1
+
+# PPP base the site is built on. If PIP publishes a release on a newer base
+# (a new ICP round), the build keeps using this one and reports it in
+# meta.newer_ppp_available, because poverty lines and texts depend on it.
+PPP_VERSION = "2021"
 
 # Ties at the bottom of a distribution (incomes bottom-coded by the survey)
 # are tolerated up to this population share and nudged apart.
