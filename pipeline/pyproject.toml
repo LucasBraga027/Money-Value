@@ -1,0 +1,13 @@
+[project]
+name = "moneyvalue"
+version = "1.0.0"
+description = "Income class thresholds in Brazilian reais for every country, adjusted for purchasing power"
+requires-python = ">=3.11"
+dependencies = ["requests>=2.31"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
